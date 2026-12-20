@@ -7,3 +7,6 @@ data/raw/*
 !data/raw/.gitkeep
 
 LEARNING.md
+data/cache/*
+!data/cache/.gitkeep
+*.egg-info/
