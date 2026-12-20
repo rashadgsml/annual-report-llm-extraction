@@ -1,0 +1,7 @@
+pyproject.toml
+src/fin_extract/__init__.py
+src/fin_extract.egg-info/PKG-INFO
+src/fin_extract.egg-info/SOURCES.txt
+src/fin_extract.egg-info/dependency_links.txt
+src/fin_extract.egg-info/requires.txt
+src/fin_extract.egg-info/top_level.txt
