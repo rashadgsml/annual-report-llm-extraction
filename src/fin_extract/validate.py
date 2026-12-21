@@ -145,3 +145,24 @@ def check_unit_currency(page_text: str, unit_scale: str | None, currency: str | 
         if others:
             return f"page shows {others[0]}, but the reply says {currency}"
     return None
+
+
+# ---------------------------------------------------------------- check 5: balance sheet identity
+
+BALANCE_TOLERANCE = Decimal("0.001")      # 0.1% of total assets: absorbs rounding, still catches real mistakes
+
+
+def balance_difference(assets: Decimal | None, liabilities: Decimal | None, equity: Decimal | None) -> Decimal | None:
+    """assets - (liabilities + equity). None means 'cannot tell' because one of the three is missing."""
+    if assets is None or liabilities is None or equity is None:
+        return None
+    return assets - (liabilities + equity)
+
+
+def check_balance_identity(assets: Decimal | None, liabilities: Decimal | None, equity: Decimal | None) -> str | None:
+    difference = balance_difference(assets, liabilities, equity)
+    if difference is None:
+        return None                                              # cannot tell: do not fail, do not claim a pass
+    if abs(difference) <= abs(assets) * BALANCE_TOLERANCE:
+        return None
+    return f"assets {assets} differ from liabilities + equity by {difference} (allowed: {abs(assets) * BALANCE_TOLERANCE:.1f})"
