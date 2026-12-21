@@ -34,8 +34,8 @@ PDF -> ingest (hash) -> parse (text per page) -> select pages -> LLM -> validate
 - **Parse:** `pypdf`, one string per page, page numbers = physical PDF page (starting at 1). About 3x faster than
   `pdfplumber` on these files with cleaner text; `pdfplumber` would be the choice if we needed table geometry.
   Scanned PDFs have no text layer and are detected (`looks_scanned`), not OCR'd.
-- **Select pages:** plain keyword scoring (statement line items + a title bonus in the page header - a penalty for
-  decoy words). Sends ~6 pages (~2k-3k tokens) instead of a whole report (~350k tokens for BASF).
+- **Select pages:** plain keyword scoring (statement line items + a title bonus in the page header, and a penalty for
+  decoy words in it). Sends ~6 pages (~2k-3k tokens) instead of a whole report (~350k tokens for BASF).
   The page after each balance-sheet candidate is also sent, because balance sheets are often split in two.
 - **Extract:** the LLM sits behind a tiny interface (`complete(system, user) -> LLMResult`). The reply must parse into
   a Pydantic model; each figure is `{value, page, quote}` and is `null` when not printed (never 0, never computed).
@@ -90,5 +90,5 @@ cp .env.example .env
 
 ## Built with AI assistance
 
-Built with AI assistance (Claude Code). I review and run every step, and I am working through each milestone
-so that I can explain how it works and why it was designed that way.
+Built with AI assistance (Claude Code), which wrote the code. I review each step and work through each milestone
+until I can explain how it works and why it was designed that way.
