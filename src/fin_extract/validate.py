@@ -166,3 +166,33 @@ def check_balance_identity(assets: Decimal | None, liabilities: Decimal | None, 
     if abs(difference) <= abs(assets) * BALANCE_TOLERANCE:
         return None
     return f"assets {assets} differ from liabilities + equity by {difference} (allowed: {abs(assets) * BALANCE_TOLERANCE:.1f})"
+
+
+# ---------------------------------------------------------------- check 6: does the number make sense?
+
+def check_plausible(field_name: str, figures: dict[str, Decimal | None]) -> str | None:
+    """Simple common-sense rules. A failure here means 'unusual, please look', not 'definitely wrong'.
+
+    `figures` maps field name -> value for ONE document, e.g. {"revenue": Decimal(59657), "net_income": ...}.
+    """
+    value = figures.get(field_name)
+    if value is None:
+        return None                                   # missing: nothing to judge
+
+    if value == 0:
+        return "value is exactly 0: confirm the report really prints 0 (missing should be null)"
+
+    revenue = figures.get("revenue")
+    assets = figures.get("total_assets")
+
+    if field_name == "revenue" and value < 0:
+        return "revenue is negative"
+    if field_name == "total_assets" and value < 0:
+        return "total assets is negative"
+    if field_name == "total_liabilities" and value < 0:
+        return "total liabilities is negative"
+    if field_name == "net_income" and revenue is not None and revenue > 0 and abs(value) > revenue:
+        return f"net income {value} is larger than revenue {revenue}: unusual, please check"
+    if field_name == "total_equity" and assets is not None and value > assets:
+        return f"total equity {value} is larger than total assets {assets}: unusual, please check"
+    return None
