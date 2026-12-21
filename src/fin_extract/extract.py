@@ -29,9 +29,16 @@ class ExtractionError(Exception):
     """The LLM's reply could not be turned into an Extraction (not JSON, wrong shape, ...)."""
 
 
-def pages_to_send(selected: dict[str, list[tuple[int, int]]]) -> list[int]:
-    """Merge the top pages of both statements into one sorted list without duplicates."""
+def pages_to_send(selected: dict[str, list[tuple[int, int]]], n_pages: int) -> list[int]:
+    """Merge the top pages of both statements into one sorted list without duplicates.
+
+    A balance sheet is often split over two pages (assets first, equity and liabilities on the
+    next page), so for every balance-sheet candidate we also send the page after it.
+    """
     numbers = {page for results in selected.values() for page, _score in results}
+    for page, _score in selected["balance_sheet"]:
+        if page + 1 <= n_pages:
+            numbers.add(page + 1)
     return sorted(numbers)
 
 
