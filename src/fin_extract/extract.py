@@ -59,4 +59,8 @@ def parse_reply(text: str) -> Extraction:
 def extract(llm: LLMClient, pages: list[str], page_numbers: list[int]) -> tuple[Extraction, LLMResult]:
     system, user = build_prompt(pages, page_numbers)
     result = llm.complete(system, user)
-    return parse_reply(result.text), result
+    try:
+        return parse_reply(result.text), result
+    except ExtractionError as error:
+        error.result = result          # keep the raw reply so the caller can still store it for audit
+        raise
