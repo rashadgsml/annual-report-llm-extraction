@@ -1,6 +1,9 @@
 """Step 5: the strict reviewer. Each check is a small function that returns None (ok) or a reason (failed)."""
 import re
+from dataclasses import dataclass
 from decimal import Decimal
+
+from fin_extract.schema import FIELD_NAMES, Extraction
 
 
 # ---------------------------------------------------------------- reading numbers from text
@@ -196,3 +199,68 @@ def check_plausible(field_name: str, figures: dict[str, Decimal | None]) -> str 
     if field_name == "total_equity" and assets is not None and value > assets:
         return f"total equity {value} is larger than total assets {assets}: unusual, please check"
     return None
+
+
+# ---------------------------------------------------------------- put it all together
+
+@dataclass
+class FieldResult:
+    status: str                  # 'verified' | 'failed_check' | 'missing'
+    reason: str | None = None    # failed: why. missing: why. verified: which checks could NOT run (or None)
+
+
+def validate_extraction(ex: Extraction, pages: list[str]) -> dict[str, FieldResult]:
+    """Run every check on every figure of one document and give each figure a status and a reason."""
+    figures = {name: getattr(ex, name).value for name in FIELD_NAMES}
+    failures: dict[str, list[str]] = {name: [] for name in FIELD_NAMES}      # why a field failed
+    skipped: dict[str, list[str]] = {name: [] for name in FIELD_NAMES}       # which checks could not run
+    results: dict[str, FieldResult] = {}
+
+    # 1) checks that look at one figure on its own
+    for name in FIELD_NAMES:
+        fig = getattr(ex, name)
+        if fig.value is None:
+            continue                                                         # handled as 'missing' below
+        if fig.page is None or fig.quote is None or not (1 <= fig.page <= len(pages)):
+            failures[name].append("value has no valid page or quote as evidence")
+            continue
+        page = pages[fig.page - 1]
+        for reason in (
+            check_grounded(fig.quote, page),
+            check_number_in_quote(fig.value, fig.quote),
+            check_unit_currency(page, ex.unit_scale, ex.currency),
+            check_plausible(name, figures),
+        ):
+            if reason:
+                failures[name].append(reason)
+        if ex.fiscal_year is None:
+            skipped[name].append("column (no fiscal year)")
+        elif current_column_value(fig.quote, page, ex.fiscal_year) is None:
+            skipped[name].append("column (no clear year header)")
+        else:
+            reason = check_current_column(fig.value, fig.quote, page, ex.fiscal_year)
+            if reason:
+                failures[name].append(reason)
+
+    # 2) the check that looks at three figures together
+    trio = ("total_assets", "total_liabilities", "total_equity")
+    reason = check_balance_identity(figures["total_assets"], figures["total_liabilities"], figures["total_equity"])
+    cannot_tell = balance_difference(figures["total_assets"], figures["total_liabilities"], figures["total_equity"]) is None
+    for name in trio:
+        if figures[name] is None:
+            continue
+        if reason:
+            failures[name].append(reason)
+        elif cannot_tell:
+            skipped[name].append("balance identity (a figure is missing)")
+
+    # 3) turn it into one status per field
+    for name in FIELD_NAMES:
+        if figures[name] is None:
+            results[name] = FieldResult("missing", "not found on the pages sent to the model")
+        elif failures[name]:
+            results[name] = FieldResult("failed_check", "; ".join(failures[name]))
+        else:
+            note = f"not checked: {', '.join(skipped[name])}" if skipped[name] else None
+            results[name] = FieldResult("verified", note)
+    return results
