@@ -73,9 +73,16 @@ def test_column_ignores_percent_change_column():
 
 
 def test_column_regression_footnote_is_not_a_header():
-    """Bug we hit: a footnote 'as of January 1, 2025' was mistaken for a one-year header."""
-    page = BASF + "\na Classified as discontinued as of January 1, 2025. The earnings figures listed up to and including income taxes for 2024 have been restated."
+    """Bug we hit: a footnote 'as of January 1, 2025 ...' (one year) sat closer to the row than the real header
+    (like on the BASF page, where the header was ~1000 characters above the row) and was mistaken for a header."""
+    filler = "\n".join(f"Other expense item number {i} {500 + i} {400 + i}" for i in range(25))
+    page = (
+        "Million € in Note 2025 2024 restated\n" + filler + "\nNet income 1,726 1,453\n"
+        "a Classified as discontinued as of January 1, 2025. The earnings figures listed up to and "
+        "including income taxes for 2024 have been restated."
+    )
     assert check_current_column(D(1726), "Net income 1,726 1,453", page, 2025) is None
+    assert check_current_column(D(1453), "Net income 1,726 1,453", page, 2025) is not None
 
 
 def test_column_regression_page_footer_is_not_part_of_header():
