@@ -8,26 +8,33 @@ quote, and our own code checks it.
 The scope is deliberately small: 5 consolidated IFRS annual reports of large German listed companies
 (BASF, Beiersdorf, Siemens, adidas, SAP), 9 fields each. The point is the *method*, not coverage.
 
-## Status (read this first)
+## Status
 
-| Step | State |
+All 8 steps are built: ingest, parse, page selection, LLM extraction, validation, PostgreSQL storage with a review
+list, evaluation, and tests.
+
+| Result | Value |
 |---|---|
-| 1. Ingest PDFs, SHA-256 hash, idempotent | done |
-| 2. Per-page text extraction (pypdf), cached by hash | done |
-| 3. Keyword page selection (~6 pages out of 300-450) | done |
-| 4. LLM extraction into a Pydantic schema (value + page + quote) | done (see "How the LLM step was run") |
-| 5. Validation (grounding, number-in-quote, balance-sheet identity, plausibility) | **not built yet** |
-| 6. Store results in PostgreSQL with a review list | schema done, writing results **not built yet** |
-| 7. Accuracy evaluation against hand-labelled values | **not built yet** |
-| 8. pytest suite with a mocked LLM | **not built yet** |
+| Evaluation on 5 reports x 5 numeric fields (hand-labelled) | **25 / 25 correct**, 0 wrong, 0 false alarms |
+| Wrong values caught by validation / slipped through | 0 / 0 (see caveat: there were no real errors to catch) |
+| Cost | $0 (no paid API call was made; see "How the LLM step was run") |
+| Tests | 36 pytest tests, mocked LLM, ~0.2 s |
 
-There are no accuracy results yet, so none are claimed here.
+**Read the 25/25 with care.** The model replies were written by Claude in a coding session after reading the same
+pages (not by an independent API run), and the page-selection rules were tuned on these same 5 PDFs. The number shows
+the pipeline works end to end on this set. It is not a benchmark of an LLM.
 
 ## Design
 
 ```
 PDF -> ingest (hash) -> parse (text per page) -> select pages -> LLM -> validate -> PostgreSQL -> evaluate
 ```
+
+- **Validate:** each number is checked by our own code, not trusted. Checks: the quote exists on the stated page;
+  the number appears in the quote; it sits in the current-year column (not the prior year); unit and currency do not
+  contradict the page; assets = liabilities + equity within 0.1%; plausibility (0, negative revenue, equity above
+  assets, ...). A failed check marks the figure `failed_check` with a reason. If a check cannot be done (for example
+  the report prints no total liabilities), that is written in the reason as "not checked", never counted as a pass.
 
 - **Ingest:** each PDF is fingerprinted with SHA-256. `documents.sha256` is `UNIQUE` and the insert uses
   `ON CONFLICT DO NOTHING`, so re-running never duplicates a file. A renamed file is skipped; an edited file is new.
@@ -78,10 +85,32 @@ cp .env.example .env
 # put the 5 PDFs into data/raw/ (not in the repo), then:
 .venv/bin/python -m fin_extract.ingest     # hash + register; run twice to see SKIP
 .venv/bin/python scripts/seed_llm_cache.py # needs exactly those 5 PDFs
+.venv/bin/python scripts/run_pipeline.py   # extract + validate + store; prints the review list
+.venv/bin/python -m fin_extract.evaluate   # accuracy vs data/ground_truth.csv
+.venv/bin/pytest                           # tests (needs the database running)
 ```
+
+A document that already has a succeeded run is skipped (`--force` re-runs it). A failed run (unreadable reply,
+scanned PDF, cache miss) is stored with its error message instead of crashing the batch.
+
+## Tests
+
+- `tests/test_validate.py` (30): every check with a good and a bad case, number formats (`1.234,5`, `(48,515)`),
+  reversed columns, "cannot tell" cases.
+- `tests/test_pipeline.py` (6): whole pipeline with a fake LLM and made-up pages: happy path, second run makes no LLM
+  call, wrong column flagged, unreadable reply stored as failed, cache miss, database constraint.
+- Each test runs in a database transaction that is rolled back.
+- I broke the code on purpose to check the tests fail. One regression test did not fail at first, so I rewrote it.
+  These tests prove my code handles good and bad replies; they say nothing about a real model's accuracy.
 
 ## Limitations
 
+- **Wrong page is the main gap.** Validation proves a number is in the quote and on the page, not that it is the right
+  page. Example: SAP's parent-company net income (7,090) passes every check; the group figure is 7,326. The selector
+  and the prompt are the only protection.
+- The balance identity needs all three numbers: only Siemens and SAP print total liabilities, so for the other 3
+  reports it is skipped (and says so). It is also blind if all three numbers come from the wrong year.
+- 25/25 is not independent (see Status).
 - Page-selection rules were tuned on these 5 reports and may not generalise.
 - English-language IFRS group statements only; no HGB / "TEUR" / `1.234,5` number formats yet.
 - Banks and insurers are out of scope (no normal "revenue" line).
