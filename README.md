@@ -116,8 +116,3 @@ scanned PDF, cache miss) is stored with its error message instead of crashing th
 - Banks and insurers are out of scope (no normal "revenue" line).
 - No OCR for scanned PDFs.
 - Values are stored as printed, in the report's own scale; no currency conversion.
-
-## Built with AI assistance
-
-Built with AI assistance (Claude Code), which wrote the code. I review each step and work through each milestone
-until I can explain how it works and why it was designed that way.
